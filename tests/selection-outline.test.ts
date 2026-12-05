@@ -24,12 +24,29 @@ test("a multi-mesh component has one silhouette ID across material and group bou
     ["R2", [resistor]],
     ["J1", [connector]],
   ])
-  const ids = selectedMeshIds(roots, ["R2", "J1"])
+  const ids = selectedMeshIds(
+    roots,
+    new Map([
+      ["R2", "direct"],
+      ["J1", "child"],
+    ]),
+  )
   expect(ids.get(body)).toBe(ids.get(terminal))
   expect(ids.get(terminal)).toBeGreaterThan(0)
   expect(ids.get(connector)).not.toBe(ids.get(body))
+  const inherited = selectedMeshIds(
+    roots,
+    new Map([
+      ["R2", "child"],
+      ["J1", "child"],
+    ]),
+  )
+  expect(inherited.get(body)).not.toBe(ids.get(body))
+  expect(inherited.get(connector)).toBe(ids.get(connector))
   expect(ids.has(placeholder)).toBe(false)
-  expect(selectedMeshIds(roots, ["J1"]).has(body)).toBe(false)
+  expect(selectedMeshIds(roots, new Map([["J1", "direct"]])).has(body)).toBe(
+    false,
+  )
   expect(body.material).toEqual([material, material])
   expect(connector.material).toBe(material)
 })
@@ -49,10 +66,10 @@ test("clearing selection disables the render pass and disposing detaches it", ()
   const pass = scene.children[0]
   const before = part.material
   expect(pass.visible).toBe(false)
-  outline.update(["R2"])
+  outline.update(new Map([["R2", "direct"]]))
   expect(pass.visible).toBe(true)
   expect(part.material).toBe(before)
-  outline.update([])
+  outline.update(new Map())
   expect(pass.visible).toBe(false)
   outline.dispose()
   expect(scene.children).toHaveLength(0)

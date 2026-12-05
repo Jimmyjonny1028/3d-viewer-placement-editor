@@ -1,4 +1,4 @@
-import { createSelectionOutline } from "./selection-outline"
+import { createSelectionOutline, type SelectionRole } from "./selection-outline"
 import type { Box3 } from "three"
 import type { BoardSide } from "../types"
 import type { NativeViewer } from "./native-viewer"
@@ -91,7 +91,7 @@ export class PlacementOverlay {
   }
 
   clearHighlights() {
-    this.outline.update([])
+    this.outline.update(new Map())
     this.highlights.update(new Map())
   }
 
@@ -418,7 +418,24 @@ export class PlacementOverlay {
       if (this.model.isVisible(id))
         styles.set(id, rotating.has(id) ? "off-board-rotation" : "obstruction")
     }
-    this.outline.update(visible.filter((id) => !styles.has(id)))
+    const selection = new Map<string, SelectionRole>()
+    if (
+      this.model.boardEdits.editing &&
+      this.model.boardEdits.target === "board"
+    ) {
+      // Board children only receive outlines. They never enter the transform selection.
+      for (const { id } of this.model.parts)
+        if (this.model.isVisible(id) && !styles.has(id))
+          selection.set(id, "child")
+    } else {
+      const direct = marquee
+        ? new Set([...this.model.directlySelected, ...marquee.candidateIds])
+        : this.model.directlySelected
+      for (const id of visible)
+        if (!styles.has(id))
+          selection.set(id, direct.has(id) ? "direct" : "child")
+    }
+    this.outline.update(selection)
     const recover = motion ? Math.max(0, (motion.progress - 0.6) / 0.4) : 0
     this.highlights.update(
       styles,

@@ -14,23 +14,32 @@ import {
   type Object3D,
   type Texture,
 } from "three"
-import { PLACEMENT_SELECTION_COLOR } from "./placement-colors"
+import {
+  CHILD_SELECTION_COLOR,
+  DIRECT_SELECTION_COLOR,
+} from "./placement-colors"
 
 type MaskSource = Material & { map?: Texture; alphaMap?: Texture }
+
+export type SelectionRole = "direct" | "child"
+// The high bit of the 24-bit ID records a directly selected component.
+const DIRECT_MASK_BIT = 0x800000
 
 // Each part gets one ID, shared by its body, terminals and any nested CAD meshes.
 export function selectedMeshIds(
   roots: ReadonlyMap<string, readonly Object3D[]>,
-  ids: readonly string[],
+  selection: ReadonlyMap<string, SelectionRole>,
 ) {
   const maskIds = new Map<Object3D, number>()
-  ids.forEach((id, index) => {
+  let index = 0
+  for (const [id, role] of selection) {
+    const maskId = ++index | (role === "direct" ? DIRECT_MASK_BIT : 0)
     for (const root of roots.get(id) ?? [])
       root.traverse((object) => {
         if (object instanceof Mesh && !object.userData.placementLoading)
-          maskIds.set(object, index + 1)
+          maskIds.set(object, maskId)
       })
-  })
+  }
   return maskIds
 }
 
@@ -86,7 +95,7 @@ export function createSelectionOutline(
         gl_FragColor = vec4(part, any(notEqual(part, vec3(0.0))) ? 1.0 : 0.0);
       }`,
   })
-  let selected: readonly string[] = []
+  let selected: ReadonlyMap<string, SelectionRole> = new Map()
   let meshIds = selectedMeshIds(roots, selected)
   mask.onBeforeRender = (
     _renderer,
@@ -133,14 +142,15 @@ export function createSelectionOutline(
     uniforms: {
       maskTexture: { value: target.texture },
       stepUV: { value: new Vector2() },
-      inkColor: { value: new Color(PLACEMENT_SELECTION_COLOR) },
+      directColor: { value: new Color(DIRECT_SELECTION_COLOR) },
+      childColor: { value: new Color(CHILD_SELECTION_COLOR) },
     },
     vertexShader: `varying vec2 at;
       void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `
       uniform sampler2D maskTexture;
       uniform vec2 stepUV;
-      uniform vec3 inkColor;
+      uniform vec3 directColor, childColor;
       varying vec2 at;
       float boundary(vec3 center, vec2 offset) {
         vec4 neighbor = texture2D(maskTexture, at + offset);
@@ -157,7 +167,10 @@ export function createSelectionOutline(
           coverage = max(coverage, 0.5 * boundary(center.rgb, 2.9 * dir));
         }
         if (coverage == 0.0) discard;
-        gl_FragColor = vec4(inkColor, coverage * center.a);
+        // The resolved ID is premultiplied by MSAA sample coverage.
+        float highByte = floor(255.0 * center.b / center.a + 0.5);
+        vec3 ink = highByte >= 128.0 ? directColor : childColor;
+        gl_FragColor = vec4(ink, coverage * center.a);
         #include <colorspace_fragment>
       }`,
   })
@@ -201,14 +214,14 @@ export function createSelectionOutline(
   }
   const detach = addOverlay(quad)
   return {
-    update(ids: readonly string[]) {
+    update(selection: ReadonlyMap<string, SelectionRole>) {
       if (
-        ids.length === selected.length &&
-        ids.every((id, i) => id === selected[i])
+        selection.size === selected.size &&
+        [...selection].every(([id, role]) => selected.get(id) === role)
       )
         return
-      selected = [...ids]
-      meshIds = selectedMeshIds(roots, ids)
+      selected = selection
+      meshIds = selectedMeshIds(roots, selection)
       quad.visible = meshIds.size > 0
     },
     dispose() {

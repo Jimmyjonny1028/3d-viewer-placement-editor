@@ -23,7 +23,7 @@
   fill: none;
 }
 .circuit-json-3d-placement-viewer .board-scale-frame {
-  stroke: #577fae;
+  stroke: var(--selection-color);
   stroke-width: 1.6;
   stroke-linejoin: round;
 }
@@ -39,13 +39,13 @@
 }
 .circuit-json-3d-placement-viewer .board-outline-overlay :is(rect, circle) {
   fill: #fff;
-  stroke: #386eb5;
+  stroke: var(--selection-color);
   stroke-width: 1.7;
 }
 .circuit-json-3d-placement-viewer
   .board-outline-overlay
   :is(rect, circle).active {
-  fill: #477cbd;
+  fill: var(--selection-color);
   stroke: white;
   stroke-width: 2;
 }
