@@ -1,3 +1,4 @@
+import { createSelectionOutline } from "./selection-outline"
 import type { Box3 } from "three"
 import type { BoardSide } from "../types"
 import type { NativeViewer } from "./native-viewer"
@@ -52,6 +53,7 @@ export class PlacementOverlay {
   private readonly overlay: HTMLCanvasElement
   private readonly ctx: CanvasRenderingContext2D
   private readonly highlights: PartHighlights
+  private readonly outline: ReturnType<typeof createSelectionOutline>
   readonly selectedFaces = new Map<string, HitFace>()
   readonly originalFaces = new Map<string, HitFace & { z: number }>()
   moveGizmo: ReturnType<typeof makeMoveGizmo> = null
@@ -85,13 +87,16 @@ export class PlacementOverlay {
     this.overlay = canvas
     this.ctx = context
     this.highlights = new PartHighlights(native.roots)
+    this.outline = createSelectionOutline(native.roots, native.addOverlay)
   }
 
   clearHighlights() {
+    this.outline.update([])
     this.highlights.update(new Map())
   }
 
   dispose() {
+    this.outline.dispose()
     this.highlights.dispose()
     this.overlay.remove()
   }
@@ -393,7 +398,6 @@ export class PlacementOverlay {
       (id) => poses[id].side === side && this.model.isVisible(id),
     )
     const styles = new Map<string, HighlightKind>()
-    for (const id of visible) styles.set(id, "selection")
     const rotating = new Set(
       motion?.ids ?? (rotation ? this.model.selected : []),
     )
@@ -414,6 +418,7 @@ export class PlacementOverlay {
       if (this.model.isVisible(id))
         styles.set(id, rotating.has(id) ? "off-board-rotation" : "obstruction")
     }
+    this.outline.update(visible.filter((id) => !styles.has(id)))
     const recover = motion ? Math.max(0, (motion.progress - 0.6) / 0.4) : 0
     this.highlights.update(
       styles,
