@@ -114,7 +114,10 @@ test("an off-board rotation keeps the red tint and restores shared materials ind
 })
 
 test("selection tints individual mesh materials without changing depth, opacity, or shared parts", () => {
-  const body = new MeshStandardMaterial({ color: "#242424" })
+  const body = new MeshStandardMaterial({
+    color: "#242424",
+    emissiveIntensity: 0,
+  })
   const metal = new MeshStandardMaterial({ color: "#e0ddd5", metalness: 0.8 })
   const original = [body, metal]
   const r1 = new Mesh(new BoxGeometry(), original)
@@ -132,6 +135,7 @@ test("selection tints individual mesh materials without changing depth, opacity,
   expect(r1.material).toBe(original)
   expect(selected[0].color.b).toBeGreaterThan(selected[0].color.r)
   expect(selected[0].color.equals(selected[1].color)).toBe(false)
+  expect(selected[0].emissiveIntensity).toBeGreaterThan(0)
   expect(selected[1].metalness).toBe(metal.metalness)
   expect(selected[0].depthTest).toBe(body.depthTest)
   expect(selected[0].depthWrite).toBe(body.depthWrite)

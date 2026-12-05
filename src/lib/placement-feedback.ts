@@ -191,8 +191,10 @@ export class PartHighlights {
       const blue = new Color(PLACEMENT_SELECTION_COLOR)
       if ("color" in material && material.color instanceof Color)
         material.color.lerp(blue, 0.76)
-      if ("emissive" in material && material.emissive instanceof Color)
-        material.emissive.lerp(blue, 0.78)
+      if ("emissive" in material && material.emissive instanceof Color) {
+        material.emissive.copy(blue)
+        if ("emissiveIntensity" in material) material.emissiveIntensity = 0.65
+      }
     } else if (kind !== "rotation") {
       const color = new Color(PLACEMENT_WARNING_COLOR)
       if ("color" in material && material.color instanceof Color)
