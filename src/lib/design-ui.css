@@ -25,8 +25,6 @@
 .circuit-json-3d-placement-viewer .board-scale-frame {
   stroke: #577fae;
   stroke-width: 1.6;
-  stroke-dasharray: 0.2 4;
-  stroke-linecap: round;
   stroke-linejoin: round;
 }
 .circuit-json-3d-placement-viewer .board-contour-halo {

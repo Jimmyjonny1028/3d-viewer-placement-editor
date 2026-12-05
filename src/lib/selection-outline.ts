@@ -41,6 +41,7 @@ export function createSelectionOutline(
   const target = new WebGLRenderTarget(1, 1, {
     minFilter: NearestFilter,
     magFilter: NearestFilter,
+    samples: 4,
   })
   const mask = new ShaderMaterial({
     side: DoubleSide,
@@ -81,7 +82,8 @@ export function createSelectionOutline(
         if (hasMap) alpha *= texture2D(map, (mapTransform * vec3(texCoord, 1.0)).xy).a;
         if (hasAlphaMap) alpha *= texture2D(alphaMap, (alphaMapTransform * vec3(texCoord, 1.0)).xy).g;
         if (alpha < alphaCutoff) discard;
-        gl_FragColor = vec4(part, 1.0);
+        // Resolving MSAA stores visible selection coverage in alpha.
+        gl_FragColor = vec4(part, any(notEqual(part, vec3(0.0))) ? 1.0 : 0.0);
       }`,
   })
   let selected: readonly string[] = []
@@ -141,20 +143,21 @@ export function createSelectionOutline(
       uniform vec3 inkColor;
       varying vec2 at;
       float boundary(vec3 center, vec2 offset) {
-        return any(notEqual(center, texture2D(maskTexture, at + offset).rgb)) ? 1.0 : 0.0;
+        vec4 neighbor = texture2D(maskTexture, at + offset);
+        return any(notEqual(center, neighbor.rgb)) ? 1.0 : 1.0 - neighbor.a;
       }
       void main() {
-        vec3 center = texture2D(maskTexture, at).rgb;
-        if (all(equal(center, vec3(0.0)))) discard;
-        float coverage = 0.0;
+        vec4 center = texture2D(maskTexture, at);
+        if (center.a == 0.0) discard;
+        float coverage = center.a < 1.0 ? 1.0 : 0.0;
         for (int i = 0; i < 8; i++) {
           float angle = float(i) * 0.7853981634;
           vec2 dir = vec2(cos(angle), sin(angle)) * stepUV;
-          coverage = max(coverage, boundary(center, dir));
-          coverage = max(coverage, 0.55 * boundary(center, 1.65 * dir));
+          coverage = max(coverage, boundary(center.rgb, 2.25 * dir));
+          coverage = max(coverage, 0.5 * boundary(center.rgb, 2.9 * dir));
         }
         if (coverage == 0.0) discard;
-        gl_FragColor = vec4(inkColor, coverage);
+        gl_FragColor = vec4(inkColor, coverage * center.a);
         #include <colorspace_fragment>
       }`,
   })
