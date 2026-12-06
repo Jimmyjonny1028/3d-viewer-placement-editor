@@ -141,7 +141,8 @@ export function createSelectionOutline(
     toneMapped: false,
     uniforms: {
       maskTexture: { value: target.texture },
-      stepUV: { value: new Vector2() },
+      cssPixel: { value: new Vector2() },
+      texel: { value: new Vector2() },
       directColor: { value: new Color(DIRECT_SELECTION_COLOR) },
       childColor: { value: new Color(CHILD_SELECTION_COLOR) },
     },
@@ -149,7 +150,7 @@ export function createSelectionOutline(
       void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `
       uniform sampler2D maskTexture;
-      uniform vec2 stepUV;
+      uniform vec2 cssPixel, texel;
       uniform vec3 directColor, childColor;
       varying vec2 at;
       float boundary(vec3 center, vec2 offset) {
@@ -159,13 +160,26 @@ export function createSelectionOutline(
       void main() {
         vec4 center = texture2D(maskTexture, at);
         if (center.a == 0.0) discard;
-        float coverage = center.a < 1.0 ? 1.0 : 0.0;
+        float rim = center.a < 1.0 ? 1.0 : 0.0;
+        float shoulder = 0.0;
         for (int i = 0; i < 8; i++) {
           float angle = float(i) * 0.7853981634;
-          vec2 dir = vec2(cos(angle), sin(angle)) * stepUV;
-          coverage = max(coverage, boundary(center.rgb, 2.25 * dir));
-          coverage = max(coverage, 0.5 * boundary(center.rgb, 2.9 * dir));
+          vec2 dir = vec2(cos(angle), sin(angle));
+          rim = max(rim, boundary(center.rgb, dir * texel));
+          shoulder = max(shoulder, boundary(center.rgb, dir * cssPixel * 1.2));
         }
+        if (max(rim, shoulder) == 0.0) discard;
+        // A narrow visible feature has little of the same component around it.
+        float support = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float angle = float(i) * 0.7853981634;
+          vec2 dir = vec2(cos(angle), sin(angle));
+          support += 1.0 - boundary(center.rgb, dir * cssPixel * 8.0);
+        }
+        // Keep a one-texel rim on tiny parts, fading its ink when it would fill them.
+        // Broad silhouettes can use the full CSS-pixel shoulder on high-DPI displays.
+        float strength = smoothstep(0.0, 3.5, support);
+        float coverage = max(rim * mix(0.28, 1.0, strength), shoulder * strength);
         if (coverage == 0.0) discard;
         // The resolved ID is premultiplied by MSAA sample coverage.
         float highByte = floor(255.0 * center.b / center.a + 0.5);
@@ -185,7 +199,8 @@ export function createSelectionOutline(
     renderer.getDrawingBufferSize(size)
     target.setSize(size.x, size.y)
     const ratio = renderer.getPixelRatio()
-    ink.uniforms.stepUV.value.set(ratio / size.x, ratio / size.y)
+    ink.uniforms.texel.value.set(1 / size.x, 1 / size.y)
+    ink.uniforms.cssPixel.value.set(ratio / size.x, ratio / size.y)
     const previous = renderer.getRenderTarget(),
       background = scene.background,
       override = scene.overrideMaterial
