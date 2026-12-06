@@ -385,7 +385,7 @@ export class NativePlacementInteractions {
     this.invalidate()
   }
   refreshGeometry(ids: readonly string[]) {
-    this.overlay.clearHighlights()
+    this.overlay.refreshGeometry(ids)
     for (const id of ids)
       this.bodies.set(
         id,

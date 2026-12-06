@@ -90,8 +90,8 @@ export class PlacementOverlay {
     this.outline = createSelectionOutline(native.roots, native.addOverlay)
   }
 
-  clearHighlights() {
-    this.outline.update(new Map())
+  refreshGeometry(ids: readonly string[]) {
+    this.outline.refreshGeometry(ids)
     this.highlights.update(new Map())
   }
 

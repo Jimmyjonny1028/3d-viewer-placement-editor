@@ -43,6 +43,30 @@ export function selectedMeshIds(
   return maskIds
 }
 
+export class SelectionMeshCache {
+  private selected: ReadonlyMap<string, SelectionRole> = new Map()
+  byMesh = new Map<Object3D, number>()
+
+  constructor(
+    private readonly roots: ReadonlyMap<string, readonly Object3D[]>,
+  ) {}
+
+  update(selection: ReadonlyMap<string, SelectionRole>) {
+    if (
+      selection.size === this.selected.size &&
+      [...selection].every(([id, role]) => this.selected.get(id) === role)
+    )
+      return
+    this.selected = selection
+    this.byMesh = selectedMeshIds(this.roots, selection)
+  }
+
+  refreshGeometry(ids: readonly string[]) {
+    if (ids.some((id) => this.selected.has(id)))
+      this.byMesh = selectedMeshIds(this.roots, this.selected)
+  }
+}
+
 export function createSelectionOutline(
   roots: ReadonlyMap<string, readonly Object3D[]>,
   addOverlay: (object: Object3D) => () => void,
@@ -95,8 +119,7 @@ export function createSelectionOutline(
         gl_FragColor = vec4(part, any(notEqual(part, vec3(0.0))) ? 1.0 : 0.0);
       }`,
   })
-  let selected: ReadonlyMap<string, SelectionRole> = new Map()
-  let meshIds = selectedMeshIds(roots, selected)
+  const selectionCache = new SelectionMeshCache(roots)
   mask.onBeforeRender = (
     _renderer,
     _scene,
@@ -112,7 +135,7 @@ export function createSelectionOutline(
       (group as { materialIndex?: number } | null)?.materialIndex ?? 0
     const original = Array.isArray(materials) ? materials[slot] : materials
     mask.side = original?.side ?? DoubleSide
-    const id = meshIds.get(object) ?? 0
+    const id = selectionCache.byMesh.get(object) ?? 0
     const u = mask.uniforms
     u.part.value.set(
       (id & 255) / 255,
@@ -230,14 +253,12 @@ export function createSelectionOutline(
   const detach = addOverlay(quad)
   return {
     update(selection: ReadonlyMap<string, SelectionRole>) {
-      if (
-        selection.size === selected.size &&
-        [...selection].every(([id, role]) => selected.get(id) === role)
-      )
-        return
-      selected = selection
-      meshIds = selectedMeshIds(roots, selection)
-      quad.visible = meshIds.size > 0
+      selectionCache.update(selection)
+      quad.visible = selectionCache.byMesh.size > 0
+    },
+    refreshGeometry(ids: readonly string[]) {
+      selectionCache.refreshGeometry(ids)
+      quad.visible = selectionCache.byMesh.size > 0
     },
     dispose() {
       detach()
