@@ -1,4 +1,5 @@
 import { Box3, Vector3 } from "three"
+import type { BoardSide } from "../types"
 import type { Point, Point3 } from "./placement-types"
 import type { ViewportProjection } from "./viewport-projection"
 
@@ -32,13 +33,20 @@ const activeColor = "#ffd34c"
 
 export function moveGizmoCenter(
   boxes: readonly (Box3 | undefined)[],
-  fallback: Point3,
+  surfaceOrigin: Point3,
+  side: BoardSide,
 ): Point3 {
   const bounds = new Box3()
+  const body = new Box3()
   for (const box of boxes) {
-    if (box && !box.isEmpty()) bounds.union(box)
+    if (!box) continue
+    body.copy(box)
+    // Through-hole pin tails across the board surface can skew the body's center.
+    if (side === "top") body.min.z = Math.max(body.min.z, surfaceOrigin.z)
+    else body.max.z = Math.min(body.max.z, surfaceOrigin.z)
+    if (!body.isEmpty()) bounds.union(body)
   }
-  return bounds.isEmpty() ? fallback : bounds.getCenter(new Vector3())
+  return bounds.isEmpty() ? surfaceOrigin : bounds.getCenter(new Vector3())
 }
 
 // Both arrows share a viewport scale to preserve foreshortening while orbiting.

@@ -557,6 +557,7 @@ export class PlacementOverlay {
             ? moveGizmoCenter(
                 visible.map((id) => this.boxes.get(id)),
                 origin,
+                side,
               )
             : origin,
           this.projection,
