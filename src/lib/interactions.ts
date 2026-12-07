@@ -976,7 +976,7 @@ export class NativePlacementInteractions {
         motion: this.rotationMotion,
         poses: this.scenePoses ?? this.model.poses,
         settings: this.state,
-        pivot: this.pivot(this.scenePoses ?? this.model.poses),
+        rotationPivot: this.rotationPivot(this.scenePoses ?? this.model.poses),
         boxArmed: this.boxArmed,
         hover: this.hover,
         hoverHandle: this.hoverHandle,
@@ -1018,7 +1018,7 @@ export class NativePlacementInteractions {
     return this.pick(p)?.id ?? null
   }
 
-  pivot(poses = this.model.poses) {
+  private rotationPivot(poses = this.model.poses) {
     const ids = this.model.gesture?.ids ?? this.model.selected
     const c = this.model.handleCenter(this.state.pivot, poses, ids),
       side = this.visibleSide(),
@@ -1101,9 +1101,9 @@ export class NativePlacementInteractions {
       this.setHover(null)
       return
     }
-    const handle = !p.shift && this.moveHandleAt(p)
-    if (handle) {
-      this.setHover(null, false, handle)
+    const moveHit = !p.shift && this.moveHandleAt(p)
+    if (moveHit) {
+      this.setHover(null, false, moveHit.handle)
       return
     }
     if (
@@ -1365,7 +1365,8 @@ export class NativePlacementInteractions {
       Math.hypot(p.x - tap.x, p.y - tap.y) < (p.touch ? 13 : 7)
     // Resolve the painted control before raycasting parts underneath it.
     // At the origin keep double-click pickup available on a selected body.
-    const handle = p.shift || freeRotation ? null : this.moveHandleAt(p)
+    const moveHit = p.shift || freeRotation ? null : this.moveHandleAt(p)
+    const handle = moveHit?.handle ?? null
     let pick = !handle || handle === "center" ? this.pick(p) : null
     if (handle === "center" && !(pick && this.model.selected.includes(pick.id)))
       pick = null
@@ -1424,9 +1425,10 @@ export class NativePlacementInteractions {
     this.canvas.setPointerCapture(p.id)
     this.native.stopCameraMotion?.()
     const pivot =
-      !ring && id && pick
+      moveHit?.worldOrigin ??
+      (id && pick
         ? { ...this.moveReference(id, p, pick.z), z: pick.z }
-        : this.pivot()
+        : this.rotationPivot())
     const point = this.plane(p, pivot.z)
     const drag = {
       start: p,
@@ -1444,7 +1446,7 @@ export class NativePlacementInteractions {
       this.gesture = {
         ...drag,
         type: "rotate",
-        pivot: this.pivot(),
+        pivot: this.rotationPivot(),
         radius: this.overlay.rotationRadius,
         degrees: 0,
         angle: point ? Math.atan2(point.y - pivot.y, point.x - pivot.x) : 0,

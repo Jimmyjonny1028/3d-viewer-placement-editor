@@ -3,10 +3,9 @@ import type { Box3 } from "three"
 import type { BoardSide } from "../types"
 import type { NativeViewer } from "./native-viewer"
 import {
-  BOARD_AXES,
   drawMoveGizmo,
   makeMoveGizmo,
-  type BoardAxis,
+  moveGizmoCenter,
   type MoveHandle,
 } from "./move-gizmo"
 import {
@@ -42,7 +41,7 @@ interface OverlayFrame {
   motion: { ids: readonly string[]; progress: number } | null
   poses: PoseMap
   settings: ViewportSettings
-  pivot: Point3
+  rotationPivot: Point3
   boxArmed: boolean
   hover: string | null
   hoverHandle: MoveHandle | "ring" | null
@@ -360,7 +359,7 @@ export class PlacementOverlay {
     motion,
     poses,
     settings,
-    pivot: selectionPivot,
+    rotationPivot,
     boxArmed,
     hover,
     hoverHandle,
@@ -545,22 +544,23 @@ export class PlacementOverlay {
         })
       }
     if (visible.length && !marquee) {
-      const pivot = rotation?.pivot ?? selectionPivot,
-        c = this.projection.project(pivot.x, pivot.y, pivot.z)
       const showHandles =
         !boxArmed &&
         !this.model.hasLockedSelection &&
         settings.mode === "move" &&
         (!move?.pickup || move.axis)
       if (showHandles) {
-        const unit = (axis: BoardAxis) => {
-          const v = BOARD_AXES[axis]
-          return this.projection.project(pivot.x + v.x, pivot.y + v.y, pivot.z)
-        }
+        const { x, y } = this.model.handleCenter(settings.pivot, poses, visible)
+        const origin = { x, y, z: side === "top" ? this.half : -this.half }
         this.moveGizmo = makeMoveGizmo(
-          c,
-          unit("X"),
-          unit("Y"),
+          settings.pivot === "center"
+            ? moveGizmoCenter(
+                visible.map((id) => this.boxes.get(id)),
+                origin,
+                side,
+              )
+            : origin,
+          this.projection,
           this.width < 580 ? 76 : 88,
         )
         const active =
@@ -576,6 +576,8 @@ export class PlacementOverlay {
         (settings.mode === "rotate" ||
           (showHandles && settings.showRotationRing))
       ) {
+        const pivot = rotation?.pivot ?? rotationPivot,
+          c = this.projection.project(pivot.x, pivot.y, pivot.z)
         const unitX = this.projection.project(pivot.x + 1, pivot.y, pivot.z),
           unitY = this.projection.project(pivot.x, pivot.y + 1, pivot.z)
         const pxPerMm = Math.max(

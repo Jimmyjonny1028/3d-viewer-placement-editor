@@ -1,4 +1,7 @@
+import { Box3, Vector3 } from "three"
+import type { BoardSide } from "../types"
 import type { Point, Point3 } from "./placement-types"
+import type { ViewportProjection } from "./viewport-projection"
 
 export type BoardAxis = "X" | "Y"
 export const BOARD_AXES: Readonly<Record<BoardAxis, Point>> = {
@@ -17,6 +20,7 @@ interface GizmoAxis {
 }
 
 interface MoveGizmo {
+  worldOrigin: Point3
   origin: Point3
   axes: GizmoAxis[]
 }
@@ -27,32 +31,54 @@ const colors = {
 }
 const activeColor = "#ffd34c"
 
+export function moveGizmoCenter(
+  boxes: readonly (Box3 | undefined)[],
+  surfaceOrigin: Point3,
+  side: BoardSide,
+): Point3 {
+  const bounds = new Box3()
+  const body = new Box3()
+  for (const box of boxes) {
+    if (!box) continue
+    body.copy(box)
+    // Through-hole pin tails across the board surface can skew the body's center.
+    if (side === "top") body.min.z = Math.max(body.min.z, surfaceOrigin.z)
+    else body.max.z = Math.min(body.max.z, surfaceOrigin.z)
+    if (!body.isEmpty()) bounds.union(body)
+  }
+  return bounds.isEmpty() ? surfaceOrigin : bounds.getCenter(new Vector3())
+}
+
 // Both arrows share a viewport scale to preserve foreshortening while orbiting.
 export function makeMoveGizmo(
-  origin: Point3,
-  xUnit: Point,
-  yUnit: Point,
+  worldOrigin: Point3,
+  projection: Pick<ViewportProjection, "project">,
   size: number,
 ): MoveGizmo | null {
-  const vectors = [xUnit, yUnit].map((p) => ({
-    x: p.x - origin.x,
-    y: p.y - origin.y,
-  }))
+  const origin = projection.project(worldOrigin.x, worldOrigin.y, worldOrigin.z)
+  const vectors = (["X", "Y"] as const).map((axis) => {
+    const direction = BOARD_AXES[axis]
+    const p = projection.project(
+      worldOrigin.x + direction.x,
+      worldOrigin.y + direction.y,
+      worldOrigin.z,
+    )
+    return { axis, x: p.x - origin.x, y: p.y - origin.y }
+  })
   const pxPerUnit = Math.max(...vectors.map((v) => Math.hypot(v.x, v.y)))
   if (!Number.isFinite(pxPerUnit) || pxPerUnit < 1e-6 || Math.abs(origin.z) > 1)
     return null
   const scale = size / pxPerUnit
-  const [x, y] = vectors.map((v) => ({ x: v.x * scale, y: v.y * scale }))
   const axes: GizmoAxis[] = []
-  for (const [axis, vector] of [
-    ["X", x],
-    ["Y", y],
-  ] as const) {
-    const length = Math.hypot(vector.x, vector.y)
+  for (const vector of vectors) {
+    const { axis } = vector,
+      x = vector.x * scale,
+      y = vector.y * scale,
+      length = Math.hypot(x, y)
     if (length < 15) continue
-    const ux = vector.x / length,
-      uy = vector.y / length
-    const tip = { x: origin.x + vector.x, y: origin.y + vector.y }
+    const ux = x / length,
+      uy = y / length
+    const tip = { x: origin.x + x, y: origin.y + y }
     axes.push({
       axis,
       ux,
@@ -62,18 +88,19 @@ export function makeMoveGizmo(
       label: { x: tip.x + ux * 11, y: tip.y + uy * 11 },
     })
   }
-  return { origin, axes }
+  return { worldOrigin, origin, axes }
 }
 
 export function pickMoveHandle(
   gizmo: MoveGizmo | null,
   point: Point & { touch: boolean },
-): MoveHandle | null {
+): { handle: MoveHandle; worldOrigin: Point3 } | null {
   if (!gizmo) return null
-  const { origin, axes } = gizmo
+  const { worldOrigin, origin, axes } = gizmo
   const dx = point.x - origin.x,
     dy = point.y - origin.y
-  if (Math.hypot(dx, dy) <= (point.touch ? 9 : 6)) return "center"
+  if (Math.hypot(dx, dy) <= (point.touch ? 9 : 6))
+    return { handle: "center", worldOrigin }
   let nearest: BoardAxis | null = null,
     best = Infinity
   for (const h of axes) {
@@ -91,7 +118,7 @@ export function pickMoveHandle(
       best = distance
     }
   }
-  return nearest
+  return nearest ? { handle: nearest, worldOrigin } : null
 }
 
 export function drawMoveGizmo(
