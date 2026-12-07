@@ -12,6 +12,7 @@ import {
   type PlacementCameraOptions,
   type Projection,
 } from "./placement-camera"
+import { createPlacementGrid } from "./placement-grid"
 import type { Pose, PoseMap } from "./placement-types"
 import type { PlacementBoard } from "./read-placement-board"
 
@@ -132,28 +133,19 @@ export async function createNativeViewer(
   const onViewportReady = (viewport: CadViewport | null) => {
     mounted.viewport = viewport
   }
-  let showGrid = true
-  function renderViewer() {
-    root.render(
-      <CadViewer
-        circuitJson={circuitJson}
-        geometryEngine={geometryEngine}
-        cameraType={callbacks.cameraType ?? "orthographic"}
-        interactionMode="external"
-        renderMode="demand"
-        foldPcbs={false}
-        showGrid={showGrid}
-        resolveStaticAsset={callbacks.resolveStaticAsset}
-        onViewportReady={onViewportReady}
-      />,
-    )
-  }
-  function setGrid(visible: boolean) {
-    if (showGrid === visible) return
-    showGrid = visible
-    renderViewer()
-  }
-  renderViewer()
+  root.render(
+    <CadViewer
+      circuitJson={circuitJson}
+      geometryEngine={geometryEngine}
+      cameraType={callbacks.cameraType ?? "orthographic"}
+      interactionMode="external"
+      renderMode="demand"
+      foldPcbs={false}
+      showGrid={false}
+      resolveStaticAsset={callbacks.resolveStaticAsset}
+      onViewportReady={onViewportReady}
+    />,
+  )
 
   const initializationDeadline = performance.now() + 20_000
   let readyViewport: CadViewport | null
@@ -181,6 +173,13 @@ export async function createNativeViewer(
   const { canvas, addOverlay, requestRender, subscribeFrame } = viewport
   const getBoardObjects = () => viewport.getBoardObjects(board.pcb_board_id)
   const navigation = createPlacementCamera(viewport, board, callbacks)
+  const grid = createPlacementGrid(board.width, board.height)
+  const removeGrid = addOverlay(grid)
+  function setGrid(visible: boolean) {
+    if (grid.visible === visible) return
+    grid.visible = visible
+    requestRender()
+  }
   const thickness = board.thickness || 1.6
   const roots = new Map<string, THREE.Object3D[]>()
   const originals = new Map<string, Pose>(
@@ -315,6 +314,9 @@ export async function createNativeViewer(
     navigation.dispose()
     stopWatchingModels?.()
     for (const id of fallbacks.keys()) removeFallback(id)
+    removeGrid()
+    grid.geometry.dispose()
+    grid.material.dispose()
     unmount()
   }
   return {

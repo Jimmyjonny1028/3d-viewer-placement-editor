@@ -95,7 +95,10 @@ export function createBoardSurface(
   function visit(o: Object3D) {
     if (o.userData.cad_component_id) return
     if (o instanceof T.Mesh) {
-      if (!bodyMaterial && o.material instanceof T.MeshStandardMaterial)
+      if (
+        o.material instanceof T.MeshStandardMaterial &&
+        (o.name === "board-geom" || (!bodyMaterial && !o.material.map))
+      )
         bodyMaterial = o.material
       const materials: Material[] = [o.material].flat()
       for (const mat of materials) {
@@ -111,11 +114,14 @@ export function createBoardSurface(
   const face = new T.MeshStandardMaterial({
     color: "#07543b",
     roughness: 0.81,
-    side: T.DoubleSide,
   })
   const edge =
-    bodyMaterial?.clone() ??
-    new T.MeshStandardMaterial({ color: "#17392b", side: T.DoubleSide })
+    bodyMaterial?.clone() ?? new T.MeshStandardMaterial({ color: "#17392b" })
+  edge.side = T.FrontSide
+  edge.transparent = false
+  edge.opacity = 1
+  edge.depthWrite = true
+  edge.polygonOffset = false
   clip(face, authored.texture, false)
   const mesh = new T.Mesh(new T.BufferGeometry(), [face, edge])
   mesh.name = "staged-board-outline"
