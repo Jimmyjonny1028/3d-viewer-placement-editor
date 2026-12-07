@@ -76,6 +76,13 @@ export function createPlacementCamera(
     destroyed = false
   const direction = () =>
     camera.position.clone().sub(controls.target).normalize()
+  const updateCamera = () => {
+    camera.updateProjectionMatrix()
+    const changed = controls.update()
+    camera.updateMatrixWorld()
+    // OrbitControls can miss projection-only changes, such as orthographic zoom.
+    if (!changed) controls.dispatchEvent({ type: "change" })
+  }
   const framedSize = new THREE.Vector3(spans.x, spans.y, 7)
   const fieldOfView = 36
   const tangent = Math.tan(THREE.MathUtils.degToRad(fieldOfView / 2))
@@ -110,10 +117,8 @@ export function createPlacementCamera(
       camera.position.copy(center).addScaledVector(dir, 85)
     } else
       camera.position.copy(center).addScaledVector(dir, nominalDistance / level)
-    camera.updateProjectionMatrix()
     camera.lookAt(center)
-    controls.update()
-    camera.updateMatrixWorld()
+    updateCamera()
     suppressChanges = false
   }
   if (camera instanceof THREE.PerspectiveCamera) camera.fov = fieldOfView
@@ -155,10 +160,8 @@ export function createPlacementCamera(
       orientation.copy(from).slerp(toOrientation, ease)
       suppressChanges = true
       const halfHeight = THREE.MathUtils.lerp(startHeight, targetHeight, ease)
-      if (camera instanceof THREE.OrthographicCamera) {
+      if (camera instanceof THREE.OrthographicCamera)
         camera.zoom = (camera.top - camera.bottom) / (2 * halfHeight)
-        camera.updateProjectionMatrix()
-      }
       camera.position
         .copy(target)
         .addScaledVector(
@@ -168,9 +171,7 @@ export function createPlacementCamera(
             : halfHeight / tangent,
         )
       camera.up.set(0, 1, 0).applyQuaternion(orientation)
-      controls.update()
-      camera.updateMatrixWorld()
-      requestRender()
+      updateCamera()
       suppressChanges = false
       if (u < 1) animation = requestAnimationFrame(advance)
       else {
@@ -205,9 +206,7 @@ export function createPlacementCamera(
         .sub(controls.target)
         .divideScalar(ratio)
         .add(controls.target)
-    camera.updateProjectionMatrix()
-    controls.update()
-    camera.updateMatrixWorld()
+    updateCamera()
     zoom = next
     suppressChanges = false
     callbacks.onZoomChange?.(Math.round(zoom * 100))
