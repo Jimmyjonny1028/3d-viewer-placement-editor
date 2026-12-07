@@ -6,6 +6,7 @@ import manifoldWasm from "manifold-3d/manifold.wasm"
 import { createRoot } from "react-dom/client"
 import * as THREE from "three"
 import type { BoardSide } from "../types"
+import { CadMeshSnapshot } from "./cad-mesh-snapshot"
 import {
   createPlacementCamera,
   type PlacementCameraOptions,
@@ -67,16 +68,6 @@ function nextFrame(signal: AbortSignal) {
     }
     signal.addEventListener("abort", cancel, { once: true })
   })
-}
-
-function meshGeometries(groups: readonly THREE.Object3D[]) {
-  const geometries: THREE.BufferGeometry[] = []
-  for (const group of groups) {
-    group.traverse((object) => {
-      if (object instanceof THREE.Mesh) geometries.push(object.geometry)
-    })
-  }
-  return geometries
 }
 
 export async function createNativeViewer(
@@ -172,7 +163,9 @@ export async function createNativeViewer(
       readyViewport = mounted.viewport
       if (
         readyViewport &&
-        meshGeometries(readyViewport.getBoardObjects(board.pcb_board_id)).length
+        readyViewport
+          .getBoardObjects(board.pcb_board_id)
+          .some((root) => root.getObjectByProperty("isMesh", true))
       )
         break
       if (performance.now() > initializationDeadline)
@@ -197,34 +190,20 @@ export async function createNativeViewer(
     string,
     {
       mesh: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>
+      material: THREE.MeshStandardMaterial
       original: THREE.Matrix4
       detach: () => void
     }
   >()
-  const watchedModels = new Map<
-    string,
-    {
-      groups: readonly THREE.Object3D[]
-      geometries: readonly THREE.BufferGeometry[]
-      remote: boolean
-    }
-  >()
+  const watchedModels = new Map<string, CadMeshSnapshot>()
 
   for (const part of parts) {
     const groups = viewport.getComponentObjects(part.id)
-    const geometries = meshGeometries(groups)
+    const meshes = new CadMeshSnapshot()
+    meshes.refresh(groups)
     const models = cadByPart.get(part.id) ?? []
-    const remote = models.some(
-      (cad) =>
-        cad.model_obj_url ||
-        cad.model_stl_url ||
-        cad.model_wrl_url ||
-        cad.model_gltf_url ||
-        cad.model_glb_url ||
-        cad.model_step_url,
-    )
     const objects = [...groups]
-    if (!geometries.length) {
+    if (!meshes.hasMeshes) {
       // Unmodelled footprints remain selectable through an editor-owned envelope.
       const zSize = models[0]?.size?.z || Math.min(1.2, Math.max(0.35, part.h))
       const sign = part.side === "bottom" ? -1 : 1
@@ -247,12 +226,16 @@ export async function createNativeViewer(
       mesh.updateMatrix()
       mesh.matrixAutoUpdate = false
       const detach = addOverlay(mesh)
-      fallbacks.set(part.id, { mesh, original: mesh.matrix.clone(), detach })
+      fallbacks.set(part.id, {
+        mesh,
+        material,
+        original: mesh.matrix.clone(),
+        detach,
+      })
       objects.push(mesh)
     }
     roots.set(part.id, objects)
-    if (remote || (!geometries.length && models.length))
-      watchedModels.set(part.id, { groups, geometries, remote })
+    if (models.length || groups.length) watchedModels.set(part.id, meshes)
   }
   callbacks.onProgress?.(1)
 
@@ -261,44 +244,26 @@ export async function createNativeViewer(
     if (!fallback) return
     fallback.detach()
     fallback.mesh.geometry.dispose()
-    fallback.mesh.material.dispose()
+    fallback.material.dispose()
     fallbacks.delete(id)
   }
 
-  // Remote CAD loaders can replace a placeholder mesh inside the same group.
-  // Refresh the editor's picking and collision caches when its geometry changes.
-  const modelDeadline = performance.now() + 45_000
-  let modelTimer: ReturnType<typeof setTimeout> | undefined
+  // Scene-graph changes schedule a demand frame, even if a remote model loads late.
   function refreshModels() {
     const changed: string[] = []
-    for (const [id, previous] of watchedModels) {
+    for (const [id, meshes] of watchedModels) {
       const groups = viewport.getComponentObjects(id)
-      const geometries = meshGeometries(groups)
-      if (
-        groups.length === previous.groups.length &&
-        groups.every((group, index) => group === previous.groups[index]) &&
-        geometries.length === previous.geometries.length &&
-        geometries.every(
-          (geometry, index) => geometry === previous.geometries[index],
-        )
-      )
-        continue
-      if (geometries.length) removeFallback(id)
+      if (!meshes.refresh(groups)) continue
+      if (meshes.hasMeshes) removeFallback(id)
       const fallback = fallbacks.get(id)?.mesh
       roots.set(id, fallback ? [...groups, fallback] : [...groups])
       changed.push(id)
-      if (!previous.remote && geometries.length) watchedModels.delete(id)
-      else
-        watchedModels.set(id, { groups, geometries, remote: previous.remote })
     }
-    if (changed.length) {
-      callbacks.onGeometryChange?.(changed)
-      requestRender()
-    }
-    if (watchedModels.size && performance.now() < modelDeadline)
-      modelTimer = setTimeout(refreshModels, 150)
+    if (changed.length) callbacks.onGeometryChange?.(changed)
   }
-  if (watchedModels.size) modelTimer = setTimeout(refreshModels, 150)
+  const stopWatchingModels = watchedModels.size
+    ? subscribeFrame(refreshModels)
+    : undefined
 
   const sideSign = (side: BoardSide) => (side === "bottom" ? -1 : 1)
   const rotation = new THREE.Matrix4()
@@ -348,7 +313,7 @@ export async function createNativeViewer(
     if (destroyed) return
     destroyed = true
     navigation.dispose()
-    clearTimeout(modelTimer)
+    stopWatchingModels?.()
     for (const id of fallbacks.keys()) removeFallback(id)
     unmount()
   }
